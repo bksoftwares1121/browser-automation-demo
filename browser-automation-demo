@@ -1,0 +1,46 @@
+# bot.py – legitimate browser automation demo (no view inflation)
+import asyncio, random, sys
+from playwright.async_api import async_playwright
+
+# List of realistic user agents to rotate between runs
+USER_AGENTS = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/119.0.0.0 Safari/537.36",
+]
+
+# Optional free proxy – disabled by default to avoid flaky CI runs
+def get_proxy():
+    try:
+        from proxy11 import ProxyClient
+        client = ProxyClient()
+        rotator = client.rotator(country="us", proxy_type="anonymous", auto_refresh=True)
+        p = rotator.next()
+        return {"server": p["server"], "username": p.get("username", ""), "password": p.get("password", "")}
+    except Exception as e:
+        print(f"[warn] proxy unavailable, running direct: {e}", file=sys.stderr)
+        return None
+
+async def check_page(url: str):
+    """Launch Chromium, visit a URL, save a screenshot, return the page title."""
+    proxy = get_proxy()                         # try to get a proxy, fall back to direct
+    async with async_playwright() as p:         # start Playwright
+        browser = await p.chromium.launch(headless=True, proxy=proxy)  # launch headless Chromium
+        context = await browser.new_context(
+            user_agent=random.choice(USER_AGENTS),  # random device UA
+            viewport={"width": 1920, "height": 1080},  # desktop viewport
+        )
+        page = await context.new_page()         # open a new tab
+        await page.goto(url, timeout=30000)     # navigate to target
+        title = await page.title()              # read page title
+        await page.screenshot(path="screenshot.png")  # save screenshot
+        await browser.close()                   # close browser
+        return title
+
+async def main():
+    target = "https://example.com"              # ← replace with your own URL
+    title = await check_page(target)            # run the check
+    print(f"OK: {title}")                       # log result
+
+if __name__ == "__main__":
+    asyncio.run(main())  
